@@ -47,7 +47,7 @@
 -- reached by qualified call (`ffi.call`, `char.chars`, ...) with no import
 -- line -- the same way `intl-c` reaches `tag.*`/`error.*`.
 
-from "result" import { ok, err }
+from "result" import { ok, err, is_ok, is_err, unwrap_or, or_raise }
 from "bytes" import * as bytes
 
 -- codegen-generated ICU4C adapters (libicuuc).
@@ -58,13 +58,10 @@ from "intl-c/handl-packages/generated/icu-uc/icu-uc-c-linux-x86_64/uchar_c" impo
 
 -- ffi result probing ---------------------------------------------------------
 
--- `ffi.load`/`ffi.sym` return `{__tag__: "ok"}` / `{__tag__: "err", ...}`.
-is_ok := (r) ~> match r { ok(_): true, _: false }
-
--- `err`/`ok` ctor-name helpers over `__ctor__`/host-tagged results
--- (phase-3 WS-F; see `is_ok`).
-is_err := (r) ~> match r { err(_): true, _: false }
-res_tag := (r) ~> match r { ok(_): "ok", err(_): "err", _: "?" }
+-- `is_ok`/`is_err`/`or_raise`/`unwrap_or` come from `result` (P-014):
+-- they match both the canonical `__ctor__` record and the legacy
+-- `{"__tag__": "ok"|"err"}` shape `ffi.load`/`ffi.sym` mint.
+res_tag := (r) ~> if is_ok(r) { "ok" } else { if is_err(r) { "err" } else { "?" } }
 
 try_load := (name) ~> if is_ok(ffi.load(name)) { name } else { null }
 
@@ -210,7 +207,7 @@ utf16_dec := (us, n) ~> while { us: us, n: n, acc: [] } {
 -- Generated bindings return `Result<payload, Errno>`; payloads carry the
 -- raw `{ret, buf, vals}` record. `vals[last]` is the `UErrorCode` for
 -- status-tail functions (0 = OK, <0 = warning, >0 = failure).
-payload := (r) ~> if is_err(r) { null } else { r.value }
+payload := (r) ~> unwrap_or(r, null)
 
 take := (xs, n) ~> while { xs: xs, n: n, acc: [] } {
   (xs, n, acc) ~> if n <= 0 { { out: acc } } else {
@@ -255,8 +252,8 @@ statused := (r, what) ~> do {
 }
 
 -- unwrap a statused payload to its plain value, raising on failure --
--- the public boundary of this module
-or_raise := (r) ~> if is_err(r) { error.raise(r.value) } else { r.value }
+-- the public boundary of this module (`or_raise` is `result`'s, P-014:
+-- unwrap the `ok` payload or `error.raise` the `err` payload).
 
 -- unit slice [i, j) of a UTF-16 unit list
 uslice := (us, i, j) ~> take(drop(us, i), j - i)
